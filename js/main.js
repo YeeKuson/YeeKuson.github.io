@@ -45,6 +45,115 @@ const qrProfiles = {
   },
 };
 
+const grid = document.querySelector(".course-grid");
+const entries = Array.from(grid.querySelectorAll(".course-card"), (card) => {
+  const title = card.querySelector("h3").textContent;
+  const type = card.dataset.kind === "course" ? "课程" : "文章";
+  const game = card.hasAttribute("data-game");
+  return {
+    card, title, game,
+    keywords: [
+      type, game ? "游戏" : "", title, card.dataset.keywords,
+      card.querySelector("p").textContent, card.querySelector(".course-card-top").textContent,
+    ].join(" ").toLowerCase(),
+  };
+});
+
+const filters = Array.from(document.querySelectorAll("[data-filter]"), (button) => {
+  const kind = button.dataset.filter;
+  const label = button.textContent;
+  const matches = entries.filter(({ card, game }) =>
+    kind === "all" || card.dataset.kind === kind || (kind === "game" && game),
+  );
+  const count = document.createElement("small");
+  count.textContent = matches.length;
+  button.append(count);
+  const filter = { button, kind, label, matches };
+  button.addEventListener("click", () => filterEntries(filter));
+  return filter;
+});
+document.querySelector(".course-filters").hidden = false;
+
+function filterEntries(filter) {
+  entries.forEach((entry) => { entry.card.hidden = !filter.matches.includes(entry); });
+  grid.dataset.filter = filter.kind;
+  filters.forEach((item) => item.button.setAttribute("aria-pressed", String(item === filter)));
+  document.querySelector("[data-filter-status]").textContent = `显示 ${filter.matches.length} 篇内容`;
+  schedulePageUpdate();
+}
+
+const display = document.querySelector(".pad-screen text");
+const homeLabel = display.textContent;
+const keypad = document.querySelector(".keypad");
+
+keypad.querySelectorAll("button").forEach((key) => {
+  const filter = filters.find((item) => item.kind === key.dataset.jump);
+  const legend = filter ? `${filter.label} · ${filter.matches.length}` : "站内搜索";
+  key.disabled = false;
+  const showKey = () => { display.textContent = legend; };
+  const resetKey = () => { display.textContent = homeLabel; };
+  key.addEventListener("pointerenter", showKey);
+  key.addEventListener("pointerleave", resetKey);
+  key.addEventListener("focus", showKey);
+  key.addEventListener("blur", resetKey);
+});
+
+document.querySelectorAll("[data-jump]").forEach((button) => {
+  button.addEventListener("click", () => {
+    const filter = filters.find((item) => item.kind === button.dataset.jump);
+    if (!filter) return;
+    if (activeDialog) closeDialog();
+    filterEntries(filter);
+    filter.button.focus({ preventScroll: true });
+    document.getElementById("courses").scrollIntoView();
+  });
+});
+
+const searchDialog = document.getElementById("search-dialog");
+const searchInput = searchDialog.querySelector("input");
+const searchResults = searchDialog.querySelector(".search-results");
+const searchCount = searchDialog.querySelector(".search-count");
+const searchToggle = document.querySelector(".search-toggle");
+const shortcut = searchToggle.querySelector("kbd");
+if (/Mac|iPad|iPhone/.test(navigator.platform)) shortcut.textContent = "⌘ K";
+searchToggle.setAttribute("aria-label", `搜索 ${shortcut.textContent}，查找课程与文章`);
+
+function updateSearch() {
+  const terms = searchInput.value.trim().toLowerCase().split(/\s+/);
+  const matches = entries.filter(({ keywords }) => terms.every((term) => keywords.includes(term)));
+  searchCount.textContent = matches.length ? `共 ${matches.length} 篇内容` : "没有找到相关内容，换个词试试。";
+  searchResults.replaceChildren(...matches.map(({ card, title }) => {
+    const link = document.createElement("a");
+    link.setAttribute("href", card.querySelector("a").getAttribute("href"));
+    const cover = document.createElement("img");
+    cover.src = card.querySelector("img").src;
+    cover.alt = "";
+    link.append(cover, title);
+    return link;
+  }));
+  searchResults.scrollTop = 0;
+}
+
+searchInput.addEventListener("input", updateSearch);
+searchResults.addEventListener("click", (event) => {
+  if (event.target.closest("a") && !event.ctrlKey && !event.metaKey && !event.shiftKey) closeDialog();
+});
+searchDialog.addEventListener("keydown", (event) => {
+  if (event.isComposing) return;
+  if (event.key === "Enter" && event.target === searchInput) {
+    event.preventDefault();
+    searchResults.firstElementChild?.click();
+  }
+  if (!["ArrowDown", "ArrowUp"].includes(event.key)) return;
+  const links = [searchInput, ...searchResults.children];
+  const index = links.indexOf(event.target);
+  if (index < 0) return;
+  event.preventDefault();
+  links[(index + (event.key === "ArrowDown" ? 1 : -1) + links.length) % links.length].focus();
+});
+
+document.querySelectorAll("[data-open-dialog]").forEach((button) => { button.hidden = false; });
+
 function updateCurrentYear() {
   const currentYear = String(new Date().getFullYear());
   yearNodes.forEach((node) => {
@@ -52,6 +161,7 @@ function updateCurrentYear() {
   });
 }
 
+let currentSection;
 function updatePageState() {
   if (header) header.classList.toggle("is-scrolled", window.scrollY > 12);
   if (navigationLinks.length === 0 || sections.length === 0) return;
@@ -62,6 +172,12 @@ function updatePageState() {
     if (section.getBoundingClientRect().top <= referenceLine) activeId = section.id;
   });
 
+  if (window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2) {
+    activeId = sections[sections.length - 1].id;
+  }
+
+  if (activeId === currentSection) return;
+  currentSection = activeId;
   navigationLinks.forEach((link) => {
     const isActive = link.getAttribute("href") === `#${activeId}`;
     link.classList.toggle("is-active", isActive);
@@ -71,31 +187,42 @@ function updatePageState() {
 }
 
 function getFocusableElements(dialog) {
-  return Array.from(
-    dialog.querySelectorAll('a[href], button:not([disabled]):not([data-dialog-backdrop]), [tabindex]:not([tabindex="-1"])'),
-  ).filter((element) => !element.hasAttribute("hidden"));
+  return Array.from(dialog.querySelectorAll('input, a[href], button:not([disabled]):not([data-dialog-backdrop])'))
+    .filter((element) => element.getClientRects().length);
+}
+
+function setBackgroundInert(inert) {
+  document.querySelectorAll(".skip-link, .site-header, main, .site-footer").forEach((element) => {
+    element.inert = inert;
+  });
 }
 
 function closeDialog(dialog = activeDialog) {
   if (!dialog) return;
   dialog.classList.remove("is-open");
   dialog.hidden = true;
+  setBackgroundInert(false);
   activeDialog = null;
-  const trigger = dialogTrigger;
+  dialogTrigger?.focus({ preventScroll: true });
   dialogTrigger = null;
-  if (trigger) trigger.focus({ preventScroll: true });
 }
 
 function openDialog(dialog, trigger) {
   if (!dialog) return;
-  if (activeDialog) closeDialog(activeDialog);
+  if (activeDialog) closeDialog();
   dialogTrigger = trigger;
   activeDialog = dialog;
+  if (dialog === searchDialog) {
+    searchInput.value = "";
+    updateSearch();
+  }
   dialog.hidden = false;
+  const scroller = dialog.querySelector(".dialog-scroll, .qr-content");
+  if (scroller) scroller.scrollTop = 0;
+  setBackgroundInert(true);
+  getFocusableElements(dialog)[0]?.focus({ preventScroll: true });
   window.requestAnimationFrame(() => {
-    dialog.classList.add("is-open");
-    const focusable = getFocusableElements(dialog);
-    (focusable[0] || dialog.querySelector("[role='dialog']"))?.focus({ preventScroll: true });
+    if (activeDialog === dialog) dialog.classList.add("is-open");
   });
 }
 
@@ -130,6 +257,13 @@ document.addEventListener("click", (event) => {
 });
 
 document.addEventListener("keydown", (event) => {
+  if (event.isComposing) return;
+  if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "k") {
+    event.preventDefault();
+    if (!activeDialog) openDialog(searchDialog, document.activeElement === document.body ? searchToggle : document.activeElement);
+    else if (activeDialog === searchDialog) searchInput.select();
+    return;
+  }
   if (!activeDialog) return;
   if (event.key === "Escape") {
     event.preventDefault();
