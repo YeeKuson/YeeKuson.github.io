@@ -15,6 +15,13 @@ const qrProfiles = {
     alt: "海绵朋克微信公众号二维码",
     description: "长篇实践记录、方法总结和阶段性思考。",
   },
+  channels: {
+    label: "微信视频号",
+    title: "扫码关注海绵朋克",
+    src: "assets/qrcodes/wechat-channels.jpg",
+    alt: "海绵朋克的微信视频号名片与二维码",
+    description: "使用微信扫一扫，关注海绵朋克的视频号。",
+  },
   xiaohongshu: {
     label: "小红书",
     title: "扫码找到朋克海绵",
